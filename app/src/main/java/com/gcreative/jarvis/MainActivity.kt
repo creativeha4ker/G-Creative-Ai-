@@ -275,9 +275,9 @@ fun AssistantScreen(
         if (cleanQuestion.isBlank() || isGenerating) return
         messages.add(ChatLine(cleanQuestion, true))
         val localAnswer = onCommand(cleanQuestion)
+        val model = localModel
         input = ""
-        if (localAnswer.startsWith("Na ji:") && localModel != null) {
-            val model = localModel ?: return
+        if (localAnswer.startsWith("Na ji:") && model != null) {
             val placeholderIndex = messages.size
             messages.add(ChatLine("Ina tunani...", false))
             isGenerating = true
@@ -385,6 +385,8 @@ fun AssistantScreen(
             scope.launch {
                 modelStatus = "Ana kwafe AI model zuwa ajiyar wayarka..."
                 try {
+                    localModel?.let { Llama.releaseModel(it) }
+                    localModel = null
                     val modelDirectory = File(context.filesDir, "models").apply { mkdirs() }
                     val modelFile = File(modelDirectory, "jarvis-model.gguf")
                     val source = context.contentResolver.openInputStream(uri)
