@@ -5,6 +5,9 @@ import android.content.Intent
 import android.hardware.camera2.CameraManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -110,6 +113,26 @@ fun AssistantScreen(onSpeak: (String) -> Unit, onCommand: (String) -> String) {
     val messages = remember {
         mutableStateListOf(ChatLine("Sannu! Ni ne G-Creative JARVIS AI. Zan iya taimaka maka offline da umarni na asali.", false))
     }
+    fun submitMessage(question: String) {
+        if (question.isNotBlank()) {
+            messages.add(ChatLine(question, true))
+            val answer = onCommand(question)
+            messages.add(ChatLine(answer, false))
+            onSpeak(answer)
+            input = ""
+        }
+    }
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                input = spoken
+                submitMessage(spoken)
+            }
+        }
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
             Text("G-Creative JARVIS AI", style = MaterialTheme.typography.headlineSmall)
@@ -139,19 +162,28 @@ fun AssistantScreen(onSpeak: (String) -> Unit, onCommand: (String) -> String) {
                 singleLine = true
             )
             Spacer(Modifier.height(8.dp))
-            Button(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                onClick = {
-                    val question = input.trim()
-                    if (question.isNotEmpty()) {
-                        messages.add(ChatLine(question, true))
-                        val answer = onCommand(question)
-                        messages.add(ChatLine(answer, false))
-                        onSpeak(answer)
-                        input = ""
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    onClick = { submitMessage(input.trim()) }
+                ) { Text("Aika") }
+                OutlinedButton(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    onClick = {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ha-NG")
+                            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Yi magana da Hausa")
+                        }
+                        try {
+                            voiceLauncher.launch(intent)
+                        } catch (_: Exception) {
+                            messages.add(ChatLine("Ba a samu speech recognition a wayarka ba. Ka gwada shigar da Hausa offline voice pack ko ka yi amfani da rubutu.", false))
+                        }
                     }
-                }
-            ) { Text("Aika") }
+                ) { Text("🎙 Murya") }
+            }
         }
     }
 }
