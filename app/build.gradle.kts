@@ -27,4 +27,5 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation("dev.ffmpegkit-maintained:llama-android:0.1.1")
 }
