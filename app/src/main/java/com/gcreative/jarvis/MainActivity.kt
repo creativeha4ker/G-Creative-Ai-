@@ -210,8 +210,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
         if (level < 0 || scale <= 0) return "Ban iya karanta matakin batir ba."
         val percent = (level * 100) / scale
-        val charging = battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1) in
-            listOf(BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_STATUS_FULL)
+        val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
         return "Batirin wayarka yana da kashi $percent cikin 100." +
             if (charging) " Yana caji." else " Ba ya caji yanzu."
     }
