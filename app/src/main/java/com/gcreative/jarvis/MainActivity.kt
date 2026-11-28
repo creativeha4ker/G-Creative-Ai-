@@ -289,7 +289,7 @@ fun AssistantScreen(
                 override fun onError(error: Int) {
                     voiceStatus = when (error) {
                         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
-                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Ba a samu Hausa offline speech model ba. Ka gwada English ko rubutu."
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Ba a samu Hausa offline speech model ba. Ka yi amfani da rubutu ko ka saka Hausa speech model a wayarka."
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "An hana izinin microphone."
                         SpeechRecognizer.ERROR_NO_MATCH -> "Ban gane maganar ba. Ka sake gwadawa."
                         else -> "Gane magana bai yi nasara ba. Ka sake gwadawa ko ka yi amfani da rubutu."
