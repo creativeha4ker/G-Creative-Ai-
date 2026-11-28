@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +59,11 @@ import org.json.JSONObject
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.io.File
+import kotlinx.coroutines.launch
+import dev.ffmpegkit.llama.Llama
+import dev.ffmpegkit.llama.LlamaConfig
+import dev.ffmpegkit.llama.LlamaModel
 
 data class ChatLine(val text: String, val fromUser: Boolean)
 
@@ -234,21 +240,74 @@ fun AssistantScreen(
     var input by remember { mutableStateOf("") }
     var voiceReplies by remember { mutableStateOf(preferences.getBoolean("voice_replies", true)) }
     var voiceStatus by remember { mutableStateOf("Murya offline tana aiki ne idan wayarka tana da speech model.") }
+    var modelStatus by remember { mutableStateOf("Babu AI model da aka saka tukuna.") }
+    var localModel by remember { mutableStateOf<LlamaModel?>(null) }
+    var isGenerating by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val messages = remember(context) {
         mutableStateListOf<ChatLine>().apply { addAll(loadHistory(context)) }
     }
 
     fun saveCurrentHistory() = saveHistory(context, messages)
 
+    DisposableEffect(localModel) {
+        onDispose { localModel?.let { Llama.releaseModel(it) } }
+    }
+
+    LaunchedEffect(Unit) {
+        val savedModel = File(context.filesDir, "models/jarvis-model.gguf")
+        if (savedModel.exists()) {
+            modelStatus = "Ana loda AI model..."
+            try {
+                localModel = Llama.loadModel(
+                    savedModel.absolutePath,
+                    LlamaConfig(contextSize = 1024, threads = 2)
+                )
+                modelStatus = "AI model ya shirya. Yanzu yana aiki offline."
+            } catch (error: Exception) {
+                modelStatus = "An kasa loda AI model: ${error.message ?: "duba GGUF file"}"
+            }
+        }
+    }
+
     fun submitMessage(question: String) {
-        if (question.isNotBlank()) {
-            messages.add(ChatLine(question.trim(), true))
-            val answer = onCommand(question.trim())
-            messages.add(ChatLine(answer, false))
+        val cleanQuestion = question.trim()
+        if (cleanQuestion.isBlank() || isGenerating) return
+        messages.add(ChatLine(cleanQuestion, true))
+        val localAnswer = onCommand(cleanQuestion)
+        input = ""
+        if (localAnswer.startsWith("Na ji:") && localModel != null) {
+            val model = localModel ?: return
+            val placeholderIndex = messages.size
+            messages.add(ChatLine("Ina tunani...", false))
+            isGenerating = true
+            scope.launch {
+                try {
+                    val conversation = messages.dropLast(1).takeLast(8).joinToString("\n") {
+                        (if (it.fromUser) "User: " else "Assistant: ") + it.text
+                    }
+                    val result = Llama.complete(
+                        model = model,
+                        prompt = conversation,
+                        systemPrompt = "You are G-Creative JARVIS AI, a helpful offline assistant. Reply naturally in Hausa when the user writes Hausa, otherwise use English. Be accurate, concise, and clear. You cannot access the internet or claim to perform actions you did not perform.",
+                        maxTokens = 192
+                    )
+                    val response = result.text.trim().ifBlank { "Ban samu amsa ba. Ka sake tambaya." }
+                    messages[placeholderIndex] = ChatLine(response, false)
+                    if (voiceReplies) onSpeak(response)
+                } catch (error: Exception) {
+                    messages[placeholderIndex] = ChatLine("An samu matsala wajen AI model: ${error.message ?: "ka sake gwadawa"}.", false)
+                } finally {
+                    isGenerating = false
+                    while (messages.size > 100) messages.removeAt(0)
+                    saveCurrentHistory()
+                }
+            }
+        } else {
+            messages.add(ChatLine(localAnswer, false))
             while (messages.size > 100) messages.removeAt(0)
             saveCurrentHistory()
-            if (voiceReplies) onSpeak(answer)
-            input = ""
+            if (voiceReplies) onSpeak(localAnswer)
         }
     }
 
@@ -319,6 +378,33 @@ fun AssistantScreen(
         if (granted) beginVoiceInput() else voiceStatus = "Ka ba JARVIS izinin microphone domin amfani da murya."
     }
 
+    val modelPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                modelStatus = "Ana kwafe AI model zuwa ajiyar wayarka..."
+                try {
+                    val modelDirectory = File(context.filesDir, "models").apply { mkdirs() }
+                    val modelFile = File(modelDirectory, "jarvis-model.gguf")
+                    val source = context.contentResolver.openInputStream(uri)
+                        ?: error("Ba a iya karanta wannan file ba.")
+                    source.use { inputStream ->
+                        modelFile.outputStream().use { outputStream -> inputStream.copyTo(outputStream) }
+                    }
+                    modelStatus = "Ana loda model. Wannan na iya ɗaukar lokaci..."
+                    localModel = Llama.loadModel(
+                        modelFile.absolutePath,
+                        LlamaConfig(contextSize = 1024, threads = 2)
+                    )
+                    modelStatus = "AI model ya shirya. Yanzu yana aiki offline."
+                } catch (error: Exception) {
+                    modelStatus = "An kasa loda model: ${error.message ?: "tabbatar GGUF file da sararin waya"}"
+                }
+            }
+        }
+    }
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
             Text("G-Creative JARVIS AI", style = MaterialTheme.typography.headlineSmall)
@@ -352,6 +438,23 @@ fun AssistantScreen(
                     onStopSpeaking()
                 }) { Text("Share hira") }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    modifier = Modifier.weight(1f),
+                    enabled = !isGenerating,
+                    onClick = { modelPicker.launch(arrayOf("*/*")) }
+                ) { Text(if (localModel == null) "Saka AI Model" else "Canza AI Model") }
+                OutlinedButton(
+                    enabled = localModel != null && !isGenerating,
+                    onClick = {
+                        val savedModel = File(context.filesDir, "models/jarvis-model.gguf")
+                        localModel = null
+                        savedModel.delete()
+                        modelStatus = "An cire AI model daga wannan app."
+                    }
+                ) { Text("Cire Model") }
+            }
+            Text(modelStatus, style = MaterialTheme.typography.labelSmall)
             Spacer(Modifier.height(8.dp))
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
